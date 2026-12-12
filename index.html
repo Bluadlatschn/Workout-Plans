@@ -20,7 +20,7 @@ main{max-width:760px;margin:auto;padding:0 14px 40px}.tabs{display:flex;gap:8px;
 <button class="tab active" data-tab="start">Übersicht</button><button class="tab" data-tab="history">Historie</button><button class="tab" data-tab="manage">Plan bearbeiten</button>
 </div>
 <section id="start">
-<div class="card"><div class="row"><h2>Diese Woche</h2><span class="pill" id="weeklabel"></span></div><div class="days" id="weekstatus"></div></div>
+<div class="card"><div class="row"><h2>Dein Trainingszyklus</h2><span class="pill" id="weeklabel"></span></div><div class="days" id="weekstatus"></div><p class="muted" id="nextWorkoutHint" style="margin:12px 2px 0"></p></div>
 <div class="card"><h2>Training starten</h2><div class="days">
 <button class="day" onclick="chooseDay('A')"><strong>A</strong><span class="muted">Training A</span></button>
 <button class="day" onclick="chooseDay('B')"><strong>B</strong><span class="muted">Training B</span></button>
@@ -29,7 +29,7 @@ main{max-width:760px;margin:auto;padding:0 14px 40px}.tabs{display:flex;gap:8px;
 <div id="session" class="hidden">
 <div class="card"><div class="row"><h2 id="sessiontitle">Training A</h2><button class="small" onclick="closeSession()">Zurück</button></div><div class="selectrow"><button id="homeBtn" onclick="setPlace('home')">🏠 Zuhause</button><button id="workBtn" onclick="setPlace('work')">🏢 Arbeit</button></div><p class="muted" id="sessionhint">Wähle deinen Trainingsort.</p></div>
 <div id="exerciseList"></div>
-<div class="card"><div class="notice">Deine Eingaben werden automatisch auf diesem iPhone gespeichert. Erst „Training abschließen“ trägt die Einheit in die Wochenübersicht und Historie ein.</div><div class="actions"><button class="primary" onclick="finishWorkout()">Training abschließen ✓</button></div></div>
+<div class="card"><div class="notice">Deine Eingaben werden automatisch auf diesem iPhone gespeichert. Erst „Training abschließen“ speichert die Einheit und aktualisiert deinen fortlaufenden Trainingszyklus.</div><div class="actions"><button class="primary" onclick="finishWorkout()">Training abschließen ✓</button></div></div>
 </div>
 </section>
 <section id="history" class="hidden"><div class="card"><h2>Trainingsverlauf</h2><div id="historyList"></div></div><div class="card"><h2>Übungsfortschritt</h2><p class="muted">Vergleich der letzten Einheiten je Übung. Unterschiedliche Varianten bleiben getrennt.</p><div id="progressList"></div></div></section>
@@ -45,15 +45,27 @@ const defaults={
  C:{home:[['Goblet Squats','goblet','kg,reps',3],['Schrägbankdrücken','incline_bench','kg,reps',3],['Ninja Trizepscurls','ninja_tri','kg,reps',3],['Seitheben','lateral_db','kg,reps',3],['Hammercurls','hammer_curl','kg,reps',3],['Pull-ups','pullups','reps',3],['Suitcase Carry','suitcase','kg,seconds',3]],work:[['Goblet Squats','goblet','kg,reps',3],['Schrägbankdrücken','incline_bench','kg,reps',3],['Ninja Trizepscurls mit 1 Kurzhantel','ninja_tri_single','kg,reps',3],['Seitheben','lateral_db','kg,reps',3],['Hammercurls','hammer_curl','kg,reps',3],['Erhöhte Push-ups','incline_pushup','reps',3],['Suitcase Carry','suitcase','kg,seconds',3]]}
 };
 let db=JSON.parse(localStorage.getItem('trainingAppData')||'null')||{plans:defaults,logs:[],latest:{},flags:{}};
+db.cycle = db.cycle || {number:1, done:[]};
+db.cycle.number = Math.max(1, Number(db.cycle.number)||1);
+db.cycle.done = Array.isArray(db.cycle.done) ? db.cycle.done.filter(x=>['A','B','C'].includes(x)) : [];
 let activeDay=null,place=null,working=[];
 const names={kg:'Gewicht (kg)',reps:'Wiederholungen',seconds:'Sekunden',minutes:'Minuten',distance:'Meter'};
 function save(){localStorage.setItem('trainingAppData',JSON.stringify(db))}
-function weekKey(d=new Date()){let x=new Date(d);x.setHours(0,0,0,0);let day=(x.getDay()+6)%7;x.setDate(x.getDate()-day);return x.toISOString().slice(0,10)}
 function fmtDate(s){return new Date(s+'T12:00:00').toLocaleDateString('de-AT',{day:'2-digit',month:'2-digit',year:'numeric'})}
 document.getElementById('today').textContent=new Date().toLocaleDateString('de-AT',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
 function switchTab(t){document.querySelectorAll('section').forEach(x=>x.classList.add('hidden'));document.getElementById(t).classList.remove('hidden');document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));if(t==='history')renderHistory();if(t==='manage')renderEditor()}
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>switchTab(b.dataset.tab));
-function renderWeek(){let w=weekKey();document.getElementById('weeklabel').textContent='ab '+fmtDate(w);let logs=db.logs.filter(x=>x.week===w);document.getElementById('weekstatus').innerHTML=['A','B','C'].map(d=>{let done=logs.some(x=>x.day===d);return `<div class="card day"><strong class="${done?'done':''}">${d} ${done?'✓':'○'}</strong><span class="muted">${done?'Erledigt':'Offen'}</span></div>`}).join('')}
+function renderWeek(){
+ let done=db.cycle.done;
+ let next=['A','B','C'].find(d=>!done.includes(d))||'A';
+ document.getElementById('weeklabel').textContent='Zyklus '+db.cycle.number+' · '+done.length+'/3';
+ document.getElementById('weekstatus').innerHTML=['A','B','C'].map(d=>{
+   let isDone=done.includes(d);
+   return `<div class="card day"><strong class="${isDone?'done':''}">${d} ${isDone?'✓':'○'}</strong><span class="muted">${isDone?'Erledigt':(d===next?'Als Nächstes':'Offen')}</span></div>`;
+ }).join('');
+ const nextHint=document.getElementById('nextWorkoutHint');
+ if(nextHint) nextHint.textContent='Als Nächstes empfohlen: Training '+next;
+}
 function chooseDay(d){activeDay=d;place=null;working=[];document.getElementById('session').classList.remove('hidden');document.getElementById('sessiontitle').textContent='Training '+d;document.getElementById('sessionhint').textContent='Wähle Zuhause oder Arbeit.';document.getElementById('exerciseList').innerHTML='';document.getElementById('session').scrollIntoView({behavior:'smooth'})}
 function closeSession(){document.getElementById('session').classList.add('hidden')}
 function setPlace(p){place=p;working=db.plans[activeDay][p].map(e=>{let prev=db.latest[e[1]]||{};let units=e[2].split(',');let sets=[];for(let i=0;i<e[3];i++){let old=prev.sets?.[i]||prev.sets?.[prev.sets.length-1]||{};sets.push({weight:old.weight??'',value:old.value??''})}return {name:e[0],key:e[1],units,sets,flag:false}});document.getElementById('homeBtn').classList.toggle('primary',p==='home');document.getElementById('workBtn').classList.toggle('primary',p==='work');document.getElementById('sessionhint').textContent=p==='home'?'Trainingsplan Zuhause':'Trainingsplan Arbeit';renderExercises()}
@@ -62,7 +74,13 @@ function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 function changeSets(i,n){if(n<0&&working[i].sets.length>1)working[i].sets.pop();if(n>0)working[i].sets.push({weight:working[i].sets.at(-1).weight,value:working[i].sets.at(-1).value});renderExercises()}
 function removeFromSession(i){working.splice(i,1);renderExercises()}
 function addToSession(){showExerciseModal(e=>{working.push({...e,sets:Array.from({length:3},()=>({weight:'',value:''})),flag:false});renderExercises()})}
-function finishWorkout(){if(!place||!working.length){alert('Bitte zuerst Trainingsort und mindestens eine Übung auswählen.');return}let date=new Date().toISOString().slice(0,10);let log={id:Date.now(),date,week:weekKey(),day:activeDay,place,exercises:working.map(e=>({name:e.name,key:e.key,units:e.units,sets:e.sets.map(s=>({...s})),flag:e.flag}))};db.logs.push(log);log.exercises.forEach(e=>{db.latest[e.key]={sets:e.sets.map(s=>({...s})),flag:e.flag};db.flags[e.key]=e.flag});save();renderWeek();closeSession();alert('Training '+activeDay+' gespeichert. Stark!');}
+function finishWorkout(){if(!place||!working.length){alert('Bitte zuerst Trainingsort und mindestens eine Übung auswählen.');return}let date=new Date().toISOString().slice(0,10);let log={id:Date.now(),date,cycle:db.cycle.number,day:activeDay,place,exercises:working.map(e=>({name:e.name,key:e.key,units:e.units,sets:e.sets.map(s=>({...s})),flag:e.flag}))};db.logs.push(log);
+ log.exercises.forEach(e=>{db.latest[e.key]={sets:e.sets.map(s=>({...s})),flag:e.flag};db.flags[e.key]=e.flag});
+ if(!db.cycle.done.includes(activeDay)) db.cycle.done.push(activeDay);
+ let cycleCompleted=db.cycle.done.length===3;
+ if(cycleCompleted){db.cycle.number+=1;db.cycle.done=[];}
+ save();renderWeek();closeSession();
+ alert(cycleCompleted?'Training '+activeDay+' gespeichert. A, B und C sind abgeschlossen – dein neuer Trainingszyklus beginnt!':'Training '+activeDay+' gespeichert. Als Nächstes: Training '+(['A','B','C'].find(d=>!db.cycle.done.includes(d))||'A')+'.');}
 function renderHistory(){let logs=[...db.logs].reverse();document.getElementById('historyList').innerHTML=logs.length?logs.map(l=>`<div class="historyitem"><div class="row"><strong>Training ${l.day} · ${l.place==='home'?'Zuhause':'Arbeit'}</strong><span class="muted">${fmtDate(l.date)}</span></div>${l.exercises.map(e=>`<div class="progressline"><span>${esc(e.name)}</span><span>${e.sets.map(s=>(s.weight?s.weight+' kg':'')+(s.value?' × '+s.value:'' )).join(' · ')}</span></div>${e.flag?'<div class="muted positive">↑ Nächstes Mal steigern vorgemerkt</div>':''}`).join('')}</div>`).join(''):'<p class="muted">Noch keine abgeschlossenen Trainings.</p>';
 let groups={};logs.forEach(l=>l.exercises.forEach(e=>(groups[e.key]??=[]).push({date:l.date,day:l.day,name:e.name,sets:e.sets})));document.getElementById('progressList').innerHTML=Object.keys(groups).length?Object.values(groups).map(arr=>{let a=arr[0],b=arr[1];return `<div class="historyitem"><strong>${esc(a.name)}</strong><div class="muted">${arr.length} Einheiten erfasst</div><div class="progressline"><span>Zuletzt (${fmtDate(a.date)})</span><span>${a.sets.map(s=>(s.weight?s.weight+' kg':'')+(s.value?' × '+s.value:'')).join(' · ')}</span></div>${b?`<div class="progressline"><span>Vorher (${fmtDate(b.date)})</span><span>${b.sets.map(s=>(s.weight?s.weight+' kg':'')+(s.value?' × '+s.value:'')).join(' · ')}</span></div>`:''}</div>`}).join(''):'<p class="muted">Sobald du trainiert hast, erscheint hier dein Übungsfortschritt.</p>'}
 function renderEditor(){let d=document.getElementById('editDay').value,p=document.getElementById('editPlace').value,arr=db.plans[d][p];document.getElementById('editor').innerHTML=arr.map((e,i)=>`<div class="card"><div class="row"><strong>${i+1}. ${esc(e[0])}</strong><button class="small" onclick="deleteExercise(${i})">Entfernen</button></div><div class="fieldlabel">Übungsname</div><input value="${esc(e[0])}" onchange="db.plans['${d}']['${p}'][${i}][0]=this.value;save()"><div class="fieldlabel">Sätze</div><input type="number" min="1" max="10" value="${e[3]}" onchange="db.plans['${d}']['${p}'][${i}][3]=Math.max(1,Math.min(10,+this.value));save()"><div class="fieldlabel">Messwerte (kommagetrennt): kg, reps, seconds, minutes, distance</div><input value="${e[2]}" onchange="db.plans['${d}']['${p}'][${i}][2]=this.value.split(',').map(x=>x.trim()).join(',');save()"><div class="fieldlabel">Synchronisations-ID (gleiche ID = gemeinsame letzte Werte)</div><input value="${e[1]}" onchange="db.plans['${d}']['${p}'][${i}][1]=this.value;save()"></div>`).join('')}
